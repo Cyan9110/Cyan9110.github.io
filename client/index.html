@@ -161,12 +161,6 @@
                 </div>
                 <ul class="variant-list">
                     <li class="variant-item">
-                        <div class="version-info">Clash Lite<small>美区 AppleStore 下载</small></div>
-                        <a href="https://doc.vcnets.top/doc/3/" class="download-btn" rel="nofollow" target="_blank">点击获取</a>
-                    </li>
-                </ul>
-                <ul class="variant-list">
-                    <li class="variant-item">
                         <div class="version-info">Nextin(星拓)<small>美区 AppleStore 下载</small></div>
                         <a href="https://doc.vcnets.top/doc/8/" class="download-btn" rel="nofollow" target="_blank">点击获取</a>
                     </li>
@@ -180,7 +174,7 @@
             <div class="support-info">
                 <h3>🛠 客户端部署指南</h3>
                 <p>⚠️ Windows 提示「Windows 已保护你的电脑」请参考这篇文章：<a href="https://zhuanlan.zhihu.com/p/1937494425124209215">[文章1]</a></p>
-                <p>⚠️ MacOS 无法验证开发者请参考这两篇文章：<a href="https://zhuanlan.zhihu.com/p/350705231">[文章1]</a> <a href="https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)">[文章2]</a><p>
+                <p>⚠️ MacOS 无法验证开发者请参考这两篇文章：<a href="https://zhuanlan.zhihu.com/p/350705231">[文章1]</a> <a href="https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac">[文章2]</a><p>
             </div>
             <div class="cta-group">
                 <a class="cta-btn primary" href="https://shop.vcnets.top" target="_blank">购买加速节点</a>
@@ -208,83 +202,74 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     const osDisplay = document.getElementById('os-display');
     const grid = document.getElementById('download-matrix');
-    const desktopOS = ['windows', 'macos'];
-    const mobileOS = ['android', 'ios'];
+    const platformNames = {
+        windows: 'Windows', macos: 'macOS', android: 'Android',
+        ios: 'iOS / iPadOS', linux: 'Linux', chromeos: 'ChromeOS'
+    };
     const ua = navigator.userAgent;
-    let detectedOS = null;
+    const uaData = navigator.userAgentData;
 
-    function reorderCards() {
-        if (!detectedOS) return;
+    function detectOS() {
+        if (/\b(?:iPhone|iPad|iPod)\b/i.test(ua) ||
+            (/\bMacintosh\b/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
 
-        const cards = Array.from(grid.querySelectorAll('.platform-card'));
-        const cardMap = {};
-        cards.forEach(card => cardMap[card.getAttribute('data-os')] = card);
-
-        const isMobile = mobileOS.includes(detectedOS);
-        const order = [
-            detectedOS,
-            ...(isMobile ? mobileOS : desktopOS),
-            ...(isMobile ? desktopOS : mobileOS)
-        ];
-        const finalOrder = [...new Set(order)];
-
-        grid.innerHTML = '';
-        finalOrder.forEach(os => {
-            if (cardMap[os]) {
-                cardMap[os].classList.toggle('recommended', os === detectedOS);
-                grid.appendChild(cardMap[os]);
-            }
-        });
+        const platform = uaData?.platform?.toLowerCase();
+        switch (platform) {
+            case 'android': case 'windows': case 'macos': case 'ios': case 'linux':
+                return platform;
+            case 'chrome os':
+                return 'chromeos';
+        }
+        if (/\bAndroid\b/i.test(ua)) return 'android';
+        if (/\bWindows\b/i.test(ua)) return 'windows';
+        if (/\bMacintosh\b/i.test(ua)) return 'macos';
+        if (/\bCrOS\b/i.test(ua)) return 'chromeos';
+        if (/\bLinux\b/i.test(ua)) return 'linux';
+        return null;
     }
 
-    async function collectDeviceInfo() {
-        let info = {
-            arch: 'unknown',
-            platformName: 'Other',
-            isAndroid: /Android/i.test(ua),
-            isWindows: /Win/i.test(ua),
-            isMacOS: /Macintosh/i.test(ua),
-            isIOS: /iPhone|iPad/i.test(ua)
-        };
+    function recommendPlatform(os) {
+        if (!os) return;
+        const cards = grid.querySelectorAll('.platform-card');
+        const current = Array.from(cards).find(card => card.dataset.os === os);
+        if (!current) return;
+        current.classList.add('recommended');
+        if (current !== cards[0]) grid.insertBefore(current, cards[0]);
+    }
 
-        if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    async function detectArchitecture(os) {
+        if (!['windows', 'macos', 'android'].includes(os)) return null;
+        if (uaData?.getHighEntropyValues) {
             try {
-                const hints = await navigator.userAgentData.getHighEntropyValues([
-                    'architecture',
-                    'platform',
-                    'bitness'
-                ]);
-                info.arch = hints.architecture || '';
-                info.platformName = hints.platform || '';
-            } catch (e) {}
+                const { architecture, bitness } = await uaData.getHighEntropyValues(['architecture', 'bitness']);
+                if (architecture) {
+                    if (architecture === 'arm' && bitness === '64') return 'ARM64';
+                    if (architecture === 'arm' && bitness === '32') return 'ARM32';
+                    if (architecture === 'x86' && bitness === '64') return 'x86_64';
+                    if (architecture === 'x86' && bitness === '32') return 'x86';
+                    return null;
+                }
+            } catch (e) {
+                // Client Hints may be unavailable; use explicit UA tokens where reliable.
+            }
         }
 
-        if (info.arch === 'unknown' || !info.arch) {
-            if (/x86_64|x64|amd64|x86/i.test(ua)) info.arch = 'x86_64';
-            else if (/arm64|aarch64/i.test(ua)) info.arch = 'arm64';
-            else if (/armv7|armeabi/i.test(ua)) info.arch = 'arm32';
-        }
-
-        return info;
+        // Desktop UA strings can report an emulated or frozen architecture.
+        if (os !== 'android') return null;
+        if (/\b(?:arm64(?:-v8a)?|aarch64)\b/i.test(ua)) return 'ARM64';
+        if (/\b(?:armv7l?|armeabi(?:-v7a)?)\b/i.test(ua)) return 'ARM32';
+        if (/\b(?:x86_64|x64|amd64)\b/i.test(ua)) return 'x86_64';
+        if (/\b(?:x86|i[3-6]86)\b/i.test(ua)) return 'x86';
+        return null;
     }
 
     async function initPage() {
-        const info = await collectDeviceInfo();
-
-        detectedOS = info.isIOS
-            ? 'ios'
-            : (info.isAndroid
-                ? 'android'
-                : (info.isWindows
-                    ? 'windows'
-                    : (info.isMacOS ? 'macos' : null)));
-
-        if (osDisplay) {
-            osDisplay.textContent =
-                ` (您的系统架构: ${info.platformName} ${String(info.arch).toUpperCase()})`;
-        }
-
-        reorderCards();
+        const os = detectOS();
+        recommendPlatform(os);
+        if (!osDisplay || !os) return;
+        osDisplay.textContent = platformNames[os];
+        const architecture = await detectArchitecture(os);
+        if (architecture) osDisplay.textContent = `${platformNames[os]} / ${architecture}`;
     }
 
     initPage();
